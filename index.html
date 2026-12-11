@@ -1142,8 +1142,19 @@ function rawAdvanceValues(it){
 function isSigningStaff(p,g){
   return p?.tipo==='supervision' && normalizeBlockTitle(g?.titulo)==='PERSONAL QUE FIRMA';
 }
+function isBomberosSupervisionBlock(p,g){
+  if(p?.tipo!=='supervision') return false;
+  const project=normalizeBlockTitle(p.nombre).replace(/[^A-Z0-9]+/g,' ').trim();
+  const block=normalizeBlockTitle(g?.titulo).replace(/[^A-Z0-9]+/g,' ').trim();
+  return /\bBOMBEROS\b/.test(project) &&
+    (/\bSUPERVISION\b/.test(block) && /\b(?:EXPEDIENTE|OBRA)\b/.test(block) ||
+      /^(?:EXPEDIENTE(?: TECNICO)?|OBRA)$/.test(block));
+}
+function forceAdvanceBlock(p,g){
+  return isSigningStaff(p,g)||isBomberosSupervisionBlock(p,g);
+}
 function blockAdvanceCount(p,g,count=advanceCount(p)){
-  return isSigningStaff(p,g)?Math.max(2,count):count;
+  return forceAdvanceBlock(p,g)?Math.max(2,count):count;
 }
 function advanceValues(it,p,g){
   const n = blockAdvanceCount(p,g);
@@ -1741,9 +1752,9 @@ function bloqueCobro(p,g,gi){
 function bloqueEgreso(p,g,gi){
   const items=g.items||[];
   const cols=g.columnas||'full';
-  const signingStaff=isSigningStaff(p,g);
+  const forcedAdvance=forceAdvanceBlock(p,g);
   const nAdv=blockAdvanceCount(p,g);
-  const full=signingStaff||cols==='full';
+  const full=forcedAdvance||cols==='full';
   const tM=items.reduce((s,i)=>s+num(i.monto),0);
   const tAdv=Array.from({length:nAdv},(_,ai)=>items.reduce((s,it)=>s+num(advanceValues(it,p,g)[ai]),0));
   const tPag=items.reduce((s,it)=>s+Math.min(num(it.monto),sumAdelantos(it,p,g)),0);
@@ -1764,7 +1775,7 @@ function bloqueEgreso(p,g,gi){
       </div>
       <div class="block-actions">
         <button class="btn btn-green btn-sm" onclick="addItem('${p.id}','egresos',${gi})">+ Fila</button>
-        ${signingStaff?'':`<button class="btn btn-ghost btn-sm" onclick="toggleCols('${p.id}',${gi})">${full?'Ocultar adelantos':'Mostrar adelantos'}</button>`}
+        ${forcedAdvance?'':`<button class="btn btn-ghost btn-sm" onclick="toggleCols('${p.id}',${gi})">${full?'Ocultar adelantos':'Mostrar adelantos'}</button>`}
         <button class="btn btn-ghost btn-sm" onclick="renombrarGrupo('${p.id}','egresos',${gi})">Renombrar</button>
         <button class="btn btn-danger btn-sm" onclick="delGrupo('${p.id}','egresos',${gi})">Borrar bloque</button>
       </div>
@@ -1774,7 +1785,7 @@ function bloqueEgreso(p,g,gi){
       <div class="block-stat blue"><div class="bs-label">Pagado</div><div class="bs-value">${S(tPag)}</div><div class="bs-track"><i style="--w:${pct.toFixed(1)}%"></i></div></div>
       <div class="block-stat gold"><div class="bs-label">Saldo pendiente</div><div class="bs-value">${S(tS)}</div><div class="bs-track"><i style="--w:${(100-pct).toFixed(1)}%"></i></div></div>
     </div>
-    <div class="block-edit-hint">Edita directamente especialidad, responsable, monto y adelantos. ${signingStaff?'Este bloque muestra siempre al menos Adelanto 1 y Adelanto 2.':'La cantidad de adelantos se configura desde “Editar proyecto”.'}</div>
+    <div class="block-edit-hint">Edita directamente especialidad, responsable, monto y adelantos. ${forcedAdvance?'Este bloque muestra siempre al menos Adelanto 1 y Adelanto 2.':'La cantidad de adelantos se configura desde “Editar proyecto”.'}</div>
     <div class="twrap">
       <table>
         <thead><tr>
@@ -1867,7 +1878,7 @@ window.renombrarGrupo = async function(pid,tipo,gi){
 }
 window.toggleCols = async function(pid,gi){
   const p = proyectos.find(x=>x.id===pid); if(!p) return;
-  if(isSigningStaff(p,p.egresos[gi])) return;
+  if(forceAdvanceBlock(p,p.egresos[gi])) return;
   p.egresos[gi].columnas = (p.egresos[gi].columnas||'full')==='full' ? 'simple' : 'full';
   await guardar(p);
 }
